@@ -1,0 +1,284 @@
+% Simulating a satellite pass: UmKA-1 over SatNOGS station 5049
+% Build with:  pdflatex slides.tex   (run from this folder; the plots come from ../docs/img)
+\documentclass[aspectratio=169,11pt]{beamer}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\graphicspath{{../docs/img/}}
+
+% --- Look: plain layout, navy text with one orange accent (the station's colour in Vizard)
+\definecolor{navy}{HTML}{1B2A41}
+\definecolor{accent}{HTML}{E07A1F}
+\definecolor{muted}{HTML}{6B7280}
+\usetheme{default}
+\setbeamertemplate{navigation symbols}{}
+\setbeamercolor{normal text}{fg=navy}
+\setbeamercolor{frametitle}{fg=navy}
+\setbeamercolor{title}{fg=navy}
+\setbeamercolor{structure}{fg=accent}
+\setbeamercolor{alerted text}{fg=accent}
+\setbeamerfont{frametitle}{series=\bfseries,size=\Large}
+\setbeamertemplate{itemize items}{\textbullet}
+\setbeamertemplate{footline}{%
+  \hfill\usebeamercolor[fg]{muted}\scriptsize\insertframenumber\hspace*{1em}\vspace*{0.6em}}
+\newcommand{\aside}[1]{{\color{muted}\footnotesize #1}}
+
+\title{Simulating a Satellite Pass}
+\subtitle{UmKA-1 over SatNOGS station 5049}
+\author{Agnes}                       % add your full name
+\institute{Fall 2026 Ground Station Project\\Mentor: Mitch McLean}
+\date{December 5, 2026}
+
+\begin{document}
+
+\begin{frame}[plain]
+  \titlepage
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{The goal}
+  Volunteer ground stations (SatNOGS) record satellites as they fly over.
+  The radio pitch shifts during a pass (Doppler), like a passing ambulance siren.
+
+  \medskip
+  We build a simulator that predicts exactly what a station should hear,
+  so next semester's model can learn from passes where the right answer is known.
+
+  \bigskip
+  \centering
+  \begin{tikzpicture}[node distance=3mm,
+      box/.style={draw=navy,rounded corners=2pt,inner sep=4pt,font=\footnotesize,align=center},
+      arr/.style={-{Stealth},thick,accent}]
+    \node[box] (tle) {TLE\\\aside{orbit summary}};
+    \node[box,right=of tle] (orb) {Orbit\\\aside{Week 1}};
+    \node[box,right=of orb] (pass) {Passes\\\aside{Week 2}};
+    \node[box,right=of pass] (dop) {Doppler\\\aside{Week 3}};
+    \node[box,right=of dop] (bsk) {Basilisk\\Vizard};
+    \node[box,right=of bsk,draw=muted,text=muted] (wf) {Waterfall,\\dataset};
+    \foreach \a/\b in {tle/orb,orb/pass,pass/dop,dop/bsk} \draw[arr] (\a) -- (\b);
+    \draw[arr,muted,dashed] (bsk) -- (wf);
+  \end{tikzpicture}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{First: is the satellite really in the recording?}
+  \begin{columns}[T]
+    \begin{column}{0.46\textwidth}
+      Before measuring anything, we check each SatNOGS recording for a signal,
+      in three ways: a thin line, a wide band, or quiet bursts in the hiss.
+      A neural network (by Tata Li) screens the waterfall image first.
+
+      \medskip
+      {\small
+      \begin{tabular}{@{}lcc@{}}
+        \toprule
+        Passes accepted & Real & Empty \\
+        \midrule
+        Network alone & 16/16 & 17/17 \\
+        \alert{Network + audio} & \alert{14/16} & \alert{0/17} \\
+        \bottomrule
+      \end{tabular}}
+
+      \medskip
+      \aside{FUNcube-1, 33 hand-labelled passes. No false alarms.}
+    \end{column}
+    \begin{column}{0.52\textwidth}
+      \includegraphics[width=\linewidth]{example_bursts.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Week 1: pick a satellite and find it}
+  \begin{columns}[T]
+    \begin{column}{0.40\textwidth}
+      \textbf{UmKA-1} (NORAD 57172)
+      \begin{itemize}
+        \item CW beacon at \textbf{437.625 MHz}
+        \item about 500 km up, one orbit every 94.6 min
+        \item heard often on SatNOGS (25+ good recordings a week)
+      \end{itemize}
+      \medskip
+      Chosen from 185 CW beacons: its high frequency gives the biggest Doppler shift.
+
+      \medskip
+      \aside{The track never goes past $\pm82.5^\circ$, which is $180^\circ - 97.5^\circ$ inclination.}
+    \end{column}
+    \begin{column}{0.58\textwidth}
+      \includegraphics[width=\linewidth]{ground_track_umka1.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Week 2: put down a station and predict passes}
+  \begin{columns}[T]
+    \begin{column}{0.36\textwidth}
+      \textbf{SatNOGS 5049}, Kitakyushu, Japan: the station that heard UmKA-1 most.
+
+      \medskip
+      \begin{itemize}
+        \item \textbf{21 passes} in 7 days, twice a day
+        \item highest: \textbf{80.3\textdegree}, 7.3 minutes long
+      \end{itemize}
+
+      \medskip
+      \aside{Same times every day: the orbit is sun-synchronous.}
+    \end{column}
+    \begin{column}{0.62\textwidth}
+      \includegraphics[width=\linewidth]{pass_umka1_5049.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Week 3: from 3D vectors to the Doppler shift}
+  \begin{columns}[c]
+    \begin{column}{0.44\textwidth}
+      Range-rate $\dot\rho$: how fast the satellite moves toward or away from the station.
+      \[
+        \dot\rho = \frac{\boldsymbol\rho}{|\boldsymbol\rho|}\cdot
+                   (\mathbf v_\text{sat} - \mathbf v_\text{station})
+      \]
+      \[
+        f_r = f_0\left(1 - \frac{\dot\rho}{c}\right)
+      \]
+      Computed three ways (dot product, finite difference, skyfield).
+      They agree to \textbf{0.23 m/s}.
+    \end{column}
+    \begin{column}{0.54\textwidth}
+      \includegraphics[width=\linewidth]{pass3d_umka1_5049.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{The Doppler curve}
+  \begin{columns}[c]
+    \begin{column}{0.36\textwidth}
+      On the 82\textdegree{} pass:
+      \begin{itemize}
+        \item \textbf{+10.25 kHz} at rise (approaching)
+        \item \textbf{$-$10.25 kHz} at set (leaving)
+        \item crosses zero at closest approach, within 0.1 s
+      \end{itemize}
+      \medskip
+      Low passes flip 3.4$\times$ more slowly: the satellite stays far away.
+    \end{column}
+    \begin{column}{0.62\textwidth}
+      \includegraphics[width=\linewidth]{doppler_high_low_umka1_5049.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Basilisk: a second, independent prediction}
+  \textbf{Basilisk} (CU Boulder's spacecraft simulator) integrates the forces on the
+  satellite every second: Earth's lumpy gravity and the Sun's pull.
+  \textbf{Vizard} shows the result in 3D.
+
+  \bigskip
+  \centering
+  \begin{tikzpicture}[node distance=6mm,
+      box/.style={draw=navy,rounded corners=2pt,inner sep=6pt,font=\small,align=center,minimum height=1.2cm},
+      arr/.style={-{Stealth},thick,accent}]
+    \node[box] (tle) {TLE};
+    \node[box,right=of tle] (bsk) {Basilisk\\\aside{orbit, station, range-rate}};
+    \node[box,right=of bsk] (cmp) {Compare with\\SGP4 (Weeks 2--3)};
+    \node[box,below=6mm of cmp] (viz) {Vizard\\\aside{saved file or live}};
+    \draw[arr] (tle) -- (bsk);
+    \draw[arr] (bsk) -- (cmp);
+    \draw[arr] (bsk) |- (viz);
+  \end{tikzpicture}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{A day out, the two predictions agree}
+  \begin{columns}[c]
+    \begin{column}{0.38\textwidth}
+      \begin{tabular}{@{}ll@{}}
+        \toprule
+        & Basilisk vs SGP4 \\
+        \midrule
+        Start & 1.1 m apart \\
+        After 1 day & 3 km apart \\
+        Pass timing & 0.3 s \\
+        Doppler & $\sim$14 Hz \\
+        \bottomrule
+      \end{tabular}
+
+      \medskip
+      Basilisk's own range-rate matches our Week 3 formula to under 0.001 mm/s.
+    \end{column}
+    \begin{column}{0.6\textwidth}
+      \includegraphics[width=\linewidth]{basilisk_doppler_umka1_5049.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Five days out, they drift apart: drag}
+  \begin{columns}[c]
+    \begin{column}{0.38\textwidth}
+      After 5.2 days: \textbf{111 km} apart, pass 14 s late.
+
+      \medskip
+      The gap grows like time squared. Air drag lowers the orbit, so the satellite speeds up.
+      SGP4 includes drag; our Basilisk run does not (yet).
+
+      \medskip
+      The TLE's decay rate predicts \textbf{118 km}.
+    \end{column}
+    \begin{column}{0.6\textwidth}
+      \includegraphics[width=\linewidth]{basilisk_drift_5day_umka1_5049.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Live demo: Vizard}
+  \centering
+  % Replace with a screenshot from Vizard, e.g. \includegraphics[width=0.8\linewidth]{vizard.png}
+  \begin{tikzpicture}
+    \draw[muted,dashed,rounded corners] (0,0) rectangle (11,5.2);
+    \node[align=center,text=muted] at (5.5,2.6)
+      {UmKA-1 passing over SatNOGS 5049, November 9\\[4pt]
+       \small station cone \quad radio link line \quad beacon lighting up while heard};
+  \end{tikzpicture}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{What we learned along the way}
+  \begin{itemize}
+    \item \textbf{Check the data first.} A download bug fetched other satellites' recordings;
+          a hand-check against SatNOGS caught it.
+    \item \textbf{Time precision matters.} Storing the date as one number cost 40\,µs,
+          which is 30 cm of motion and showed up as a sawtooth.
+    \item \textbf{Signs matter.} Approaching means a higher pitch: the curve must start high.
+    \item \textbf{A precise model only knows the forces you give it.}
+          Basilisk without drag drifts 111 km in 5 days.
+  \end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Next steps}
+  \begin{itemize}
+    \item \textbf{Week 4:} draw each pass as a waterfall, like SatNOGS does
+    \item \textbf{Week 5:} generate 500+ simulated passes with their true Doppler curves
+    \item Add drag to Basilisk to close the 5-day gap
+    \item Compare simulated passes with real SatNOGS recordings of the same passes
+    \item \textbf{Next semester:} add noise, train a model to find the Doppler curve
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[plain]
+  \centering\vfill
+  {\Large\bfseries Thank you}\par\medskip
+  Questions?\par\vfill
+  \aside{Code: github.com/agnestang502/Fall2026-Ground-Station-Project}
+\end{frame}
+
+\end{document}
